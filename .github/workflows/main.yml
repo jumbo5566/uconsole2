@@ -1,0 +1,75 @@
+name: 下载并发布 uConsole 镜像文件
+on:
+  workflow_dispatch:  # 手动触发
+    inputs:
+      release_tag:
+        description: 'Release 标签（例如：v2.0，需唯一）'
+        required: true
+        default: 'v2.0'
+      release_title:
+        description: 'Release 标题'
+        required: true
+        default: 'uConsole CM4 v2.0 64bit 镜像'
+      release_body:
+        description: 'Release 描述'
+        required: false
+        default: '自动构建的 uConsole CM4 v2.0 64bit 系统镜像（来源：http://dl.clockworkpi.com/uConsole_CM4_v2.0_64bit.img.7z）'
+      is_prerelease:
+        description: '是否为预发布版本'
+        required: true
+        default: 'false'
+        type: boolean
+
+jobs:
+  download-and-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # 关键：授予创建 Release 和上传附件的权限
+    steps:
+      - name: 检出项目代码
+        uses: actions/checkout@v4
+
+      - name: 安装依赖工具
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget p7zip-full
+
+      - name: 下载 uConsole 镜像文件
+        run: |
+          IMG_URL="https://forum.clockworkpi.com/t/ubuntu-24-04-6-12-y-for-the-uconsole-and-devterm/17397&ved=2ahUKEwilmLSPsJyRAxWwk1YBHdxPFbgQFnoECBgQAQ&usg=AOvVaw1lnaBFu61d4ZY1_LuIsah7"
+          SAVE_PATH="${{ github.workspace }}/uConsole_CM4_v2.0_64bit.img.7z"
+          
+          # 增强下载稳定性：延长超时+更多重试
+          wget -c --timeout=120 --tries=15 -O "$SAVE_PATH" "$IMG_URL"
+        
+          echo "文件下载成功：$SAVE_PATH"
+          echo "文件大小：$(du -sh "$SAVE_PATH" | awk '{print $1}')"
+
+      - name: 生成 SHA256 校验文件（便于用户验证）
+        run: |
+          sha256sum "${{ github.workspace }}/uConsole_CM4_v2.0_64bit.img.7z" > "${{ github.workspace }}/uConsole_CM4_v2.0_64bit.img.7z.sha256"
+          echo "校验文件生成完成"
+
+      - name: 保存为工作流产物（快速下载备用）
+        uses: actions/upload-artifact@v4
+        with:
+          name: uconsole-cm4-img
+          path: |
+            ${{ github.workspace }}/uConsole_CM4_v2.0_64bit.img.7z
+            ${{ github.workspace }}/uConsole_CM4_v2.0_64bit.img.7z.sha256
+          retention-days: 7
+
+      - name: 创建 Release 并上传文件
+        uses: softprops/action-gh-release@v2  # 替换为新版插件
+        with:
+          tag_name: ${{ github.event.inputs.release_tag }}
+          name: ${{ github.event.inputs.release_title }}
+          body: ${{ github.event.inputs.release_body }}
+          prerelease: ${{ github.event.inputs.is_prerelease }}
+          draft: false
+          # 上传镜像文件和校验文件
+          files: |
+            ${{ github.workspace }}/uConsole_CM4_v2.0_64bit.img.7z
+            ${{ github.workspace }}/uConsole_CM4_v2.0_64bit.img.7z.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # 无需额外配置，默认权限足够
